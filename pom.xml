@@ -127,13 +127,6 @@
 			<groupId>com.fasterxml.jackson.core</groupId>
 			<artifactId>jackson-databind</artifactId>
 		</dependency>
-		<!-- Source: https://mvnrepository.com/artifact/io.hypersistence/hypersistence-utils-hibernate-60 -->
-		<dependency>
-			<groupId>io.hypersistence</groupId>
-			<artifactId>hypersistence-utils-hibernate-60</artifactId>
-			<version>3.8.1</version>
-			<scope>compile</scope>
-		</dependency>
 	</dependencies>
 
 	<build>

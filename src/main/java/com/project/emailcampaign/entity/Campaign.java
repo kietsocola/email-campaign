@@ -11,9 +11,6 @@ import lombok.experimental.SuperBuilder;
 import java.time.LocalDateTime;
 import java.util.Map;
 
-/**
- * Campaign entity for bulk email campaigns
- */
 @Entity
 @Table(
     name = "campaigns"

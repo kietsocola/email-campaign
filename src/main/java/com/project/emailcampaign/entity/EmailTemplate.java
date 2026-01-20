@@ -1,10 +1,11 @@
 package com.project.emailcampaign.entity;
 
-import io.hypersistence.utils.hibernate.type.array.ListArrayType;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
-import org.hibernate.annotations.Type;
+
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import com.project.emailcampaign.entity.base.SoftDeletableEntity;
 
@@ -46,7 +47,7 @@ public class EmailTemplate extends SoftDeletableEntity {
     private String plainTextBody;
 
     // PostgreSQL array for variables
-    @Type(ListArrayType.class)
+    @JdbcTypeCode(SqlTypes.ARRAY)
     @Column(name = "variables", columnDefinition = "varchar(100)[]")
     @Builder.Default
     private List<String> variables = new ArrayList<>();
@@ -54,7 +55,7 @@ public class EmailTemplate extends SoftDeletableEntity {
     @Column(name = "category", length = 100)
     private String category;
 
-    @Type(ListArrayType.class)
+    @JdbcTypeCode(SqlTypes.ARRAY)
     @Column(name = "tags", columnDefinition = "varchar(100)[]")
     @Builder.Default
     private List<String> tags = new ArrayList<>();

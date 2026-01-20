@@ -1,10 +1,11 @@
 package com.project.emailcampaign.entity;
 
-import io.hypersistence.utils.hibernate.type.array.ListArrayType;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
-import org.hibernate.annotations.Type;
+
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import com.project.emailcampaign.converter.JsonbConverter;
 import com.project.emailcampaign.entity.base.SoftDeletableEntity;
@@ -44,7 +45,7 @@ public class Recipient extends SoftDeletableEntity {
     private String company;
 
     // PostgreSQL array type using hibernate-types
-    @Type(ListArrayType.class)
+    @JdbcTypeCode(SqlTypes.ARRAY)
     @Column(name = "tags", columnDefinition = "varchar(100)[]")
     @Builder.Default
     private List<String> tags = new ArrayList<>();

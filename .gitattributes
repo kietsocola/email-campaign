@@ -1,0 +1,6 @@
+/mvnw text eol=lf
+*.cmd text eol=crlf
+
+src/main/java/com/project/emailcampaign/entity/EmailProvider.java --- text eol=lf
+src/main/java/com/project/emailcampaign/entity/User.java --- text eol=lf
+.env --- text eol=lf

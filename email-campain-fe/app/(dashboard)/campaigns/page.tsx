@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus, Search, MoreHorizontal, Eye, Pencil, Trash2, Send, Pause, Play } from "lucide-react";
+import { Plus, Search, MoreHorizontal, Eye, Pencil, Trash2, Send, Pause, Play, Clock, X, RefreshCw } from "lucide-react";
 import { Header } from "@/components/layout/header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,6 +30,10 @@ export default function CampaignsPage() {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(0);
+  const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
+  const [selectedCampaign, setSelectedCampaign] = useState<Campaign | null>(null);
+  const [scheduledDateTime, setScheduledDateTime] = useState("");
+  const [scheduling, setScheduling] = useState(false);
 
   const fetchCampaigns = async (page: number, search?: string) => {
     setLoading(true);
@@ -70,15 +74,53 @@ export default function CampaignsPage() {
         case "resume":
           await campaignService.resume(campaign.id);
           break;
+        case "cancel":
+          if (confirm("Are you sure you want to cancel this scheduled campaign?")) {
+            await campaignService.cancel(campaign.id);
+          }
+          break;
         case "delete":
           if (confirm("Are you sure you want to delete this campaign?")) {
             await campaignService.delete(campaign.id);
+          }
+          break;
+        case "reprocess":
+          if (confirm("Reprocess all pending emails for this campaign?")) {
+            const count = await campaignService.reprocess(campaign.id);
+            alert(`Requeued ${count} pending emails`);
           }
           break;
       }
       fetchCampaigns(currentPage, searchQuery);
     } catch (error) {
       console.error(`Failed to ${action} campaign:`, error);
+    }
+  };
+
+  const openScheduleModal = (campaign: Campaign) => {
+    setSelectedCampaign(campaign);
+    // Set default to tomorrow at 9:00 AM
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    tomorrow.setHours(9, 0, 0, 0);
+    setScheduledDateTime(tomorrow.toISOString().slice(0, 16));
+    setScheduleModalOpen(true);
+  };
+
+  const handleSchedule = async () => {
+    if (!selectedCampaign || !scheduledDateTime) return;
+
+    setScheduling(true);
+    try {
+      await campaignService.schedule(selectedCampaign.id, scheduledDateTime);
+      setScheduleModalOpen(false);
+      setSelectedCampaign(null);
+      setScheduledDateTime("");
+      fetchCampaigns(currentPage, searchQuery);
+    } catch (error) {
+      console.error("Failed to schedule campaign:", error);
+    } finally {
+      setScheduling(false);
     }
   };
 
@@ -162,7 +204,15 @@ export default function CampaignsPage() {
                         </div>
                       </TableCell>
                       <TableCell>
-                        <CampaignStatusBadge status={campaign.status} />
+                        <div>
+                          <CampaignStatusBadge status={campaign.status} />
+                          {campaign.status === "SCHEDULED" && campaign.scheduledAt && (
+                            <p className="text-xs text-purple-600 mt-1 flex items-center gap-1">
+                              <Clock className="h-3 w-3" />
+                              {formatDateTime(campaign.scheduledAt)}
+                            </p>
+                          )}
+                        </div>
                       </TableCell>
                       <TableCell>
                         {formatNumber(campaign.totalRecipients)}
@@ -209,27 +259,68 @@ export default function CampaignsPage() {
                                 variant="ghost"
                                 size="icon"
                                 onClick={() => handleAction("send", campaign)}
+                                title="Send now"
                               >
                                 <Send className="h-4 w-4 text-blue-600" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => openScheduleModal(campaign)}
+                                title="Schedule"
+                              >
+                                <Clock className="h-4 w-4 text-purple-600" />
                               </Button>
                             </>
                           )}
                           {campaign.status === "RUNNING" && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => handleAction("pause", campaign)}
-                            >
-                              <Pause className="h-4 w-4 text-amber-600" />
-                            </Button>
+                            <>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => handleAction("pause", campaign)}
+                                title="Pause"
+                              >
+                                <Pause className="h-4 w-4 text-amber-600" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => handleAction("reprocess", campaign)}
+                                title="Reprocess pending emails"
+                              >
+                                <RefreshCw className="h-4 w-4 text-blue-600" />
+                              </Button>
+                            </>
                           )}
                           {campaign.status === "PAUSED" && (
+                            <>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => handleAction("resume", campaign)}
+                                title="Resume"
+                              >
+                                <Play className="h-4 w-4 text-emerald-600" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => handleAction("reprocess", campaign)}
+                                title="Reprocess pending emails"
+                              >
+                                <RefreshCw className="h-4 w-4 text-blue-600" />
+                              </Button>
+                            </>
+                          )}
+                          {campaign.status === "SCHEDULED" && (
                             <Button
                               variant="ghost"
                               size="icon"
-                              onClick={() => handleAction("resume", campaign)}
+                              onClick={() => handleAction("cancel", campaign)}
+                              title="Cancel scheduled"
                             >
-                              <Play className="h-4 w-4 text-emerald-600" />
+                              <X className="h-4 w-4 text-red-600" />
                             </Button>
                           )}
                           {["DRAFT", "COMPLETED", "FAILED", "CANCELLED"].includes(
@@ -263,6 +354,77 @@ export default function CampaignsPage() {
           )}
         </Card>
       </div>
+
+      {/* Schedule Modal */}
+      {scheduleModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center">
+          <div
+            className="absolute inset-0 bg-black/50"
+            onClick={() => setScheduleModalOpen(false)}
+          />
+          <div className="relative bg-white rounded-lg shadow-xl w-full max-w-md p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-semibold">Schedule Campaign</h3>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setScheduleModalOpen(false)}
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <p className="text-sm text-gray-600 mb-1">Campaign</p>
+                <p className="font-medium">{selectedCampaign?.name}</p>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Schedule Date & Time
+                </label>
+                <Input
+                  type="datetime-local"
+                  value={scheduledDateTime}
+                  onChange={(e) => setScheduledDateTime(e.target.value)}
+                  min={new Date().toISOString().slice(0, 16)}
+                />
+                <p className="text-xs text-gray-500 mt-1">
+                  The campaign will be sent automatically at this time.
+                </p>
+              </div>
+
+              <div className="flex gap-3 pt-4">
+                <Button
+                  variant="secondary"
+                  className="flex-1"
+                  onClick={() => setScheduleModalOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  className="flex-1"
+                  onClick={handleSchedule}
+                  disabled={scheduling || !scheduledDateTime}
+                >
+                  {scheduling ? (
+                    <>
+                      <Spinner size="sm" className="mr-2" />
+                      Scheduling...
+                    </>
+                  ) : (
+                    <>
+                      <Clock className="h-4 w-4 mr-2" />
+                      Schedule
+                    </>
+                  )}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

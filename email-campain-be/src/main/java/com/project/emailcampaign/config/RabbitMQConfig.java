@@ -106,6 +106,15 @@ public class RabbitMQConfig {
             .to(deadLetterExchange())
             .with("email.failed");
     }
+
+    // Binding for failed emails from main exchange
+    @Bean
+    public Binding emailFailedBinding() {
+        return BindingBuilder
+            .bind(emailDeadLetterQueue())
+            .to(emailExchange())
+            .with("email.failed");
+    }
     
     // Message Converter
     @Bean

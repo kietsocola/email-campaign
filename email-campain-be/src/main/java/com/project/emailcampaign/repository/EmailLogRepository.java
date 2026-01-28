@@ -41,4 +41,16 @@ public interface EmailLogRepository extends JpaRepository<EmailLog, Long> {
             Long campaignId,
             EmailStatus status,
             Pageable pageable);
+
+    // Find stuck pending emails (pending for more than X minutes)
+    @Query("SELECT e FROM EmailLog e WHERE " +
+            "e.status = 'PENDING' AND " +
+            "e.createdAt <= :cutoffTime")
+    List<EmailLog> findStuckPendingEmails(@Param("cutoffTime") LocalDateTime cutoffTime);
+
+    // Find stuck pending emails by campaign
+    @Query("SELECT e FROM EmailLog e WHERE " +
+            "e.campaign.id = :campaignId AND " +
+            "e.status = 'PENDING'")
+    List<EmailLog> findPendingEmailsByCampaignId(@Param("campaignId") Long campaignId);
 }

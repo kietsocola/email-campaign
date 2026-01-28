@@ -34,6 +34,17 @@ public interface CampaignService {
     CampaignResponse resumeCampaign(Long id);
     
     CampaignResponse cancelCampaign(Long id);
-    
+
     void processScheduledCampaigns();
+
+    /**
+     * Re-queue all pending emails for a campaign.
+     * Useful when emails are stuck in PENDING state.
+     */
+    int reprocessPendingEmails(Long campaignId);
+
+    /**
+     * Auto-detect and reprocess stuck pending emails (older than threshold).
+     */
+    void processStuckPendingEmails();
 }

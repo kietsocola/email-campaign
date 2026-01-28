@@ -97,4 +97,9 @@ export const campaignService = {
     const response = await api.post<ApiResponse<Campaign>>(`/campaigns/${id}/cancel`);
     return response.data.data!;
   },
+
+  reprocess: async (id: number): Promise<number> => {
+    const response = await api.post<ApiResponse<number>>(`/campaigns/${id}/reprocess`);
+    return response.data.data!;
+  },
 };

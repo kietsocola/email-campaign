@@ -130,4 +130,11 @@ public class CampaignController {
         CampaignResponse campaign = campaignService.cancelCampaign(id);
         return ResponseEntity.ok(ApiResponse.success("Campaign cancelled successfully", campaign));
     }
+
+    @PostMapping("/{id}/reprocess")
+    public ResponseEntity<ApiResponse<Integer>> reprocessPendingEmails(@PathVariable Long id) {
+        int count = campaignService.reprocessPendingEmails(id);
+        return ResponseEntity.ok(ApiResponse.success(
+            String.format("Requeued %d pending emails", count), count));
+    }
 }

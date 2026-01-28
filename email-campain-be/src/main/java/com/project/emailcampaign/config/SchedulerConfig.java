@@ -40,4 +40,17 @@ public class SchedulerConfig {
             log.error("Error processing retry queue", e);
         }
     }
+
+    /**
+     * Auto-detect and reprocess stuck pending emails every 5 minutes
+     */
+    @Scheduled(fixedRate = 300000) // 5 minutes
+    public void processStuckPendingEmails() {
+        log.debug("Running stuck pending emails processor");
+        try {
+            campaignService.processStuckPendingEmails();
+        } catch (Exception e) {
+            log.error("Error processing stuck pending emails", e);
+        }
+    }
 }

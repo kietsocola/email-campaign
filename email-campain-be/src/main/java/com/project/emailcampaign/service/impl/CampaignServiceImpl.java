@@ -8,6 +8,7 @@ import com.project.emailcampaign.dto.response.PageResponse;
 import com.project.emailcampaign.exception.BadRequestException;
 import com.project.emailcampaign.exception.ResourceNotFoundException;
 import com.project.emailcampaign.messaging.queue.CampaignMessage;
+import com.project.emailcampaign.messaging.queue.EmailQueueMessage;
 import com.project.emailcampaign.service.CampaignService;
 import com.project.emailcampaign.entity.*;
 import com.project.emailcampaign.enums.CampaignStatus;
@@ -21,6 +22,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.util.HashMap;
@@ -238,17 +241,24 @@ public class CampaignServiceImpl implements CampaignService {
         }
         
         log.info("Campaign started with {} email logs created", campaignRecipients.size());
-        
-        // TODO: Enqueue emails to queue
+
+        // Build message for queue
         CampaignMessage message = CampaignMessage.builder()
             .campaignId(campaign.getId())
             .totalRecipients(campaign.getTotalRecipients())
             .build();
 
-        rabbitTemplate.convertAndSend("email_exchange", "campaign.created", message);
-        
+        // Send message AFTER transaction commits to ensure email logs are visible
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                rabbitTemplate.convertAndSend("email_exchange", "campaign.created", message);
+                log.info("Campaign message sent to queue after commit: campaignId={}", campaign.getId());
+            }
+        });
+
         log.info("Campaign send initiated successfully: {}", id);
-        
+
         return campaignMapper.toResponse(campaign);
     }
 
@@ -345,7 +355,87 @@ public class CampaignServiceImpl implements CampaignService {
             }
         }
     }
-    
+
+    @Override
+    @Transactional
+    public int reprocessPendingEmails(Long campaignId) {
+        log.info("Reprocessing pending emails for campaign ID: {}", campaignId);
+
+        Campaign campaign = campaignRepository.findById(campaignId)
+            .orElseThrow(() -> new ResourceNotFoundException("Campaign", "id", campaignId));
+
+        // Only allow reprocess for RUNNING campaigns or campaigns with pending emails
+        if (!campaign.getStatus().equals(CampaignStatus.RUNNING)) {
+            // Set campaign back to RUNNING if it was stuck
+            campaign.setStatus(CampaignStatus.RUNNING);
+            campaign.setStartedAt(LocalDateTime.now());
+            campaignRepository.save(campaign);
+        }
+
+        List<EmailLog> pendingEmails = emailLogRepository.findPendingEmailsByCampaignId(campaignId);
+
+        if (pendingEmails.isEmpty()) {
+            log.info("No pending emails found for campaign: {}", campaignId);
+            return 0;
+        }
+
+        log.info("Found {} pending emails to reprocess for campaign: {}", pendingEmails.size(), campaignId);
+
+        // Queue emails after transaction commits
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                for (EmailLog emailLog : pendingEmails) {
+                    EmailQueueMessage msg = EmailQueueMessage.builder()
+                        .emailLogId(emailLog.getId())
+                        .campaignId(campaignId)
+                        .recipientEmail(emailLog.getRecipientEmail())
+                        .subject(emailLog.getSubject())
+                        .htmlBody(emailLog.getHtmlBody())
+                        .providerName(emailLog.getProviderName())
+                        .retryCount(0)
+                        .maxRetries(emailLog.getMaxRetries())
+                        .enqueuedAt(LocalDateTime.now())
+                        .build();
+
+                    rabbitTemplate.convertAndSend("email_exchange", "email.send", msg);
+                }
+                log.info("Requeued {} pending emails for campaign: {}", pendingEmails.size(), campaignId);
+            }
+        });
+
+        return pendingEmails.size();
+    }
+
+    @Override
+    @Transactional
+    public void processStuckPendingEmails() {
+        log.debug("Processing stuck pending emails...");
+
+        // Find emails stuck in PENDING for more than 5 minutes
+        LocalDateTime cutoffTime = LocalDateTime.now().minusMinutes(5);
+        List<EmailLog> stuckEmails = emailLogRepository.findStuckPendingEmails(cutoffTime);
+
+        if (stuckEmails.isEmpty()) {
+            log.debug("No stuck pending emails found");
+            return;
+        }
+
+        log.info("Found {} stuck pending emails to reprocess", stuckEmails.size());
+
+        // Group by campaign
+        stuckEmails.stream()
+            .map(e -> e.getCampaign().getId())
+            .distinct()
+            .forEach(campaignId -> {
+                try {
+                    reprocessPendingEmails(campaignId);
+                } catch (Exception e) {
+                    log.error("Error reprocessing pending emails for campaign {}: {}", campaignId, e.getMessage());
+                }
+            });
+    }
+
     // Helper methods
     
     private List<Recipient> getRecipients(CreateCampaignRequest request) {

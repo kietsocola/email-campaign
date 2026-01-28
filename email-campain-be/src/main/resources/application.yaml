@@ -1,0 +1,96 @@
+spring:
+  application:
+    name: emailcampaign
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/emailcampaigndb
+    username: postgres
+    password: 123
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    open-in-view: false
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
+    properties:
+      hibernate:
+        format_sql: true
+  
+  # File Upload
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB
+
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: admin
+    password: admin123
+    
+  mail:
+    host: smtp.gmail.com
+    port: 587
+    username: vankiet27012004@gmail.com
+    password: rrqqhqyfejwavcrr
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+
+# Queue Configuration
+rabbitmq:
+  exchanges:
+    email: email_exchange
+  queues:
+    campaign-created: campaign.created
+    email-send: email.send
+    email-retry: email.retry
+    email-dead-letter: email.dead_letter
+  routing-keys:
+    campaign-created: campaign.created
+    email-send: email.send
+    email-retry: email.retry
+    email-dead-letter: email.dead_letter
+
+server:
+  port: ${SERVER_PORT:8080}
+
+logging:
+  level:
+    root: INFO
+    org.springframework.web: DEBUG
+    com.project.emailcampaign: DEBUG
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} - %logger{36} - %msg%n"
+  file:
+    name: logs/emailcampaign.log
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
+
+app:
+  email:
+    worker:
+      threads: 5
+      batch-size: 50
+    retry:
+      max-attempts: 3
+      initial-delay: 60000
+      multiplier: 2
+
+  jwt:
+    # Base64 encoded 256-bit secret key (change in production!)
+    secret: ${JWT_SECRET:dGhpcy1pcy1hLXZlcnktc2VjdXJlLWp3dC1zZWNyZXQta2V5LWZvci1lbWFpbC1jYW1wYWlnbi1hcHA=}
+    expiration: 86400000 # 24 hours
+    refresh-expiration: 604800000 # 7 days

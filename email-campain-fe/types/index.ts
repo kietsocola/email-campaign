@@ -267,3 +267,43 @@ export interface DashboardStats {
   totalEmailsFailed: number;
   overallSuccessRate: number;
 }
+
+// Metrics Types
+export interface MetricsSummary {
+  totalSent: number;
+  totalFailed: number;
+  totalRetried: number;
+  totalPermanentFailed: number;
+  totalRateLimited: number;
+  minLatencyMs: number;
+  maxLatencyMs: number;
+  avgLatencyMs: number;
+  errorDistribution: Record<string, number>;
+  startTime: string;
+  successRate: number;
+}
+
+export interface CampaignMetrics {
+  campaignId: number;
+  sent: number;
+  failed: number;
+  retried: number;
+  avgLatencyMs: number;
+  successRate: number;
+}
+
+export interface MetricsConfig {
+  globalRateLimiter: {
+    enabled: boolean;
+    currentRate: number;
+    acquiredCount: number;
+    waitedCount: number;
+  };
+  fanoutPacing: {
+    enabled: boolean;
+    ratePerSecond: number;
+    burstSize: number;
+    totalQueued: number;
+    totalBatches: number;
+  };
+}

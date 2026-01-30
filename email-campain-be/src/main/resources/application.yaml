@@ -17,7 +17,7 @@ spring:
     properties:
       hibernate:
         format_sql: true
-  
+
   # File Upload
   servlet:
     multipart:
@@ -29,12 +29,12 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USERNAME:admin}
     password: ${RABBITMQ_PASSWORD:admin123}
-    
+
   mail:
     host: ${MAIL_HOST:smtp.gmail.com}
     port: ${MAIL_PORT:587}
     username: ${MAIL_USERNAME:vankiet27012004@gmail.com}
-    password: ${MAIL_PASSWORD:rrqqhqyfejwavcrr}
+    password: ${MAIL_PASSWORD:rrqqhqyfejwavcrrQ}
     properties:
       mail:
         smtp:
@@ -48,13 +48,13 @@ rabbitmq:
     email: email_exchange
   queues:
     campaign-created: campaign.created
-    email-send: email.send
-    email-retry: email.retry
+    email-send-new: email.send.new
+    email-send-retry: email.send.retry
     email-dead-letter: email.dead_letter
   routing-keys:
     campaign-created: campaign.created
-    email-send: email.send
-    email-retry: email.retry
+    email-send-new: email.send.new
+    email-send-retry: email.send.retry
     email-dead-letter: email.dead_letter
 
 server:
@@ -74,20 +74,54 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health,info,metrics,prometheus
   endpoint:
     health:
       show-details: always
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+    tags:
+      application: email-campaign
 
 app:
   email:
     worker:
       threads: 5
       batch-size: 50
+
+    # Retry configuration with exponential backoff
     retry:
       max-attempts: 3
-      initial-delay: 60000
-      multiplier: 2
+      base-delay-ms: 60000       # 1 minute base delay
+      multiplier: 2.0            # Exponential multiplier
+      jitter-factor: 0.3         # +/- 30% jitter
+      max-delay-ms: 3600000      # Max 1 hour delay
+
+    # Global rate limiting (protects SMTP infrastructure)
+    # For testing: set high limit. For production: set to SMTP provider limit (e.g., 500)
+    global-rate-limit-per-minute: 6000
+    global-rate-limit-enabled: true
+
+    # Sender configuration
+    sender:
+      from-address: ${MAIL_FROM:noreply@example.com}
+
+    # Fake SMTP Provider configuration (for testing)
+    fake:
+      enabled: true              # Enable fake provider
+      delay-ms: 10               # Simulated send delay (reduced for faster testing)
+      failure-rate: 0.05         # 5% transient failure rate (triggers retry)
+      rate-limit-failure-rate: 0.02   # 2% rate limit errors (triggers retry with longer delay)
+      permanent-failure-rate: 0.01    # 1% permanent failures (goes to DLQ, no retry)
+
+  # Fanout configuration
+  fanout:
+    batch-size: 100              # Emails per batch
+    rate-per-second: 1000        # Pacing rate
+    pacing-enabled: true         # Enable fanout pacing
+    burst-size: 100              # Max burst size
 
   jwt:
     # Base64 encoded 256-bit secret key (change in production!)

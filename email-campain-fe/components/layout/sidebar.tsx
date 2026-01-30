@@ -13,6 +13,8 @@ import {
   Settings,
   LogOut,
   Mail,
+  BarChart3,
+  FlaskConical,
 } from "lucide-react";
 import { useAuthStore } from "@/stores/auth-store";
 
@@ -23,6 +25,8 @@ const navigation = [
   { name: "Recipients", href: "/recipients", icon: Users },
   { name: "Providers", href: "/providers", icon: Server },
   { name: "Email Logs", href: "/email-logs", icon: Activity },
+  { name: "Metrics", href: "/metrics", icon: BarChart3 },
+  { name: "Test Lab", href: "/test", icon: FlaskConical },
 ];
 
 const bottomNavigation = [

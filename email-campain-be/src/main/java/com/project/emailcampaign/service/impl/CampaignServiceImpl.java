@@ -381,6 +381,13 @@ public class CampaignServiceImpl implements CampaignService {
 
         log.info("Found {} pending emails to reprocess for campaign: {}", pendingEmails.size(), campaignId);
 
+        // Mark as QUEUED BEFORE sending to queue to prevent duplicates
+        for (EmailLog emailLog : pendingEmails) {
+            emailLog.setStatus(EmailStatus.QUEUED);
+            emailLog.setUpdatedAt(LocalDateTime.now());
+        }
+        emailLogRepository.saveAll(pendingEmails);
+
         // Queue emails after transaction commits
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
@@ -398,7 +405,8 @@ public class CampaignServiceImpl implements CampaignService {
                         .enqueuedAt(LocalDateTime.now())
                         .build();
 
-                    rabbitTemplate.convertAndSend("email_exchange", "email.send", msg);
+                    // Use new routing key instead of legacy "email.send"
+                    rabbitTemplate.convertAndSend("email_exchange", "email.send.new", msg);
                 }
                 log.info("Requeued {} pending emails for campaign: {}", pendingEmails.size(), campaignId);
             }

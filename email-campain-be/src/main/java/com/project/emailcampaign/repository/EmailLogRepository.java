@@ -53,4 +53,7 @@ public interface EmailLogRepository extends JpaRepository<EmailLog, Long> {
             "e.campaign.id = :campaignId AND " +
             "e.status = 'PENDING'")
     List<EmailLog> findPendingEmailsByCampaignId(@Param("campaignId") Long campaignId);
+
+    // Count by status
+    Long countByStatus(EmailStatus status);
 }

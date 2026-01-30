@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Search, Loader2 } from "lucide-react";
 import { Header } from "@/components/layout/header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,6 +29,8 @@ const createCampaignSchema = z.object({
 
 type CreateCampaignFormData = z.infer<typeof createCampaignSchema>;
 
+const PAGE_SIZE = 50;
+
 export default function CreateCampaignPage() {
   const router = useRouter();
   const [templates, setTemplates] = useState<EmailTemplate[]>([]);
@@ -36,6 +38,16 @@ export default function CreateCampaignPage() {
   const [selectedRecipients, setSelectedRecipients] = useState<number[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Pagination state
+  const [currentPage, setCurrentPage] = useState(0);
+  const [totalElements, setTotalElements] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  // Search state
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searching, setSearching] = useState(false);
 
   const {
     register,
@@ -50,15 +62,19 @@ export default function CreateCampaignPage() {
     },
   });
 
+  // Initial data fetch
   useEffect(() => {
     const fetchData = async () => {
       try {
         const [templatesData, recipientsData] = await Promise.all([
           templateService.getActive(0, 100),
-          recipientService.getAll(0, 100),
+          recipientService.getAll(0, PAGE_SIZE),
         ]);
         setTemplates(templatesData.content);
         setRecipients(recipientsData.content);
+        setTotalElements(recipientsData.totalElements);
+        setTotalPages(recipientsData.totalPages);
+        setCurrentPage(0);
       } catch (error) {
         console.error("Failed to fetch data:", error);
       } finally {
@@ -67,6 +83,53 @@ export default function CreateCampaignPage() {
     };
     fetchData();
   }, []);
+
+  // Load more recipients
+  const loadMore = async () => {
+    if (loadingMore || currentPage + 1 >= totalPages) return;
+
+    setLoadingMore(true);
+    try {
+      const nextPage = currentPage + 1;
+      const data = searchQuery
+        ? await recipientService.search(searchQuery, nextPage, PAGE_SIZE)
+        : await recipientService.getAll(nextPage, PAGE_SIZE);
+
+      setRecipients((prev) => [...prev, ...data.content]);
+      setCurrentPage(nextPage);
+    } catch (error) {
+      console.error("Failed to load more recipients:", error);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  // Search recipients with debounce
+  const searchRecipients = useCallback(async (query: string) => {
+    setSearching(true);
+    setCurrentPage(0);
+    try {
+      const data = query
+        ? await recipientService.search(query, 0, PAGE_SIZE)
+        : await recipientService.getAll(0, PAGE_SIZE);
+
+      setRecipients(data.content);
+      setTotalElements(data.totalElements);
+      setTotalPages(data.totalPages);
+    } catch (error) {
+      console.error("Failed to search recipients:", error);
+    } finally {
+      setSearching(false);
+    }
+  }, []);
+
+  // Debounced search
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      searchRecipients(searchQuery);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery, searchRecipients]);
 
   const onSubmit = async (data: CreateCampaignFormData) => {
     try {
@@ -93,13 +156,24 @@ export default function CreateCampaignPage() {
     );
   };
 
-  const selectAllRecipients = () => {
-    if (selectedRecipients.length === recipients.length) {
-      setSelectedRecipients([]);
+  const selectAllLoaded = () => {
+    const loadedIds = recipients.map((r) => r.id);
+    const allSelected = loadedIds.every((id) => selectedRecipients.includes(id));
+
+    if (allSelected) {
+      // Deselect all loaded
+      setSelectedRecipients((prev) => prev.filter((id) => !loadedIds.includes(id)));
     } else {
-      setSelectedRecipients(recipients.map((r) => r.id));
+      // Select all loaded (merge with existing selections)
+      setSelectedRecipients((prev) => [...new Set([...prev, ...loadedIds])]);
     }
   };
+
+  const clearSelection = () => {
+    setSelectedRecipients([]);
+  };
+
+  const hasMore = currentPage + 1 < totalPages;
 
   return (
     <div>
@@ -173,58 +247,122 @@ export default function CreateCampaignPage() {
             <CardHeader>
               <div className="flex items-center justify-between">
                 <CardTitle>Recipients</CardTitle>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={selectAllRecipients}
-                >
-                  {selectedRecipients.length === recipients.length
-                    ? "Deselect All"
-                    : "Select All"}
-                </Button>
+                <div className="flex gap-2">
+                  {selectedRecipients.length > 0 && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={clearSelection}
+                    >
+                      Clear ({selectedRecipients.length})
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={selectAllLoaded}
+                  >
+                    {recipients.every((r) => selectedRecipients.includes(r.id))
+                      ? "Deselect Page"
+                      : "Select Page"}
+                  </Button>
+                </div>
               </div>
             </CardHeader>
             <CardContent>
-              <p className="text-sm text-gray-500 mb-4">
-                Selected: {selectedRecipients.length} of {recipients.length}{" "}
-                recipients
-              </p>
-              <div className="max-h-64 overflow-y-auto border rounded-lg divide-y">
-                {recipients.map((recipient) => (
-                  <label
-                    key={recipient.id}
-                    className="flex items-center gap-3 p-3 hover:bg-gray-50 cursor-pointer"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selectedRecipients.includes(recipient.id)}
-                      onChange={() => toggleRecipient(recipient.id)}
-                      className="h-4 w-4 text-blue-600 rounded border-gray-300"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <p className="font-medium text-gray-900 truncate">
-                        {recipient.fullName || recipient.email}
-                      </p>
-                      <p className="text-sm text-gray-500 truncate">
-                        {recipient.email}
-                      </p>
-                    </div>
-                    {recipient.tags?.length > 0 && (
-                      <div className="flex gap-1">
-                        {recipient.tags.slice(0, 2).map((tag) => (
-                          <span
-                            key={tag}
-                            className="px-2 py-0.5 text-xs bg-gray-100 text-gray-600 rounded"
-                          >
-                            {tag}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </label>
-                ))}
+              {/* Search */}
+              <div className="relative mb-4">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                <Input
+                  placeholder="Search by email or name..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="pl-10"
+                />
               </div>
+
+              {/* Stats */}
+              <div className="flex items-center justify-between mb-4">
+                <p className="text-sm text-gray-500">
+                  Selected: <span className="font-semibold text-blue-600">{selectedRecipients.length}</span>
+                  {" | "}
+                  Showing: {recipients.length} of {totalElements} recipients
+                </p>
+                {searching && (
+                  <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
+                )}
+              </div>
+
+              {/* Recipients list */}
+              <div className="max-h-80 overflow-y-auto border rounded-lg divide-y">
+                {loading ? (
+                  <div className="p-8 text-center text-gray-500">
+                    <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2" />
+                    Loading recipients...
+                  </div>
+                ) : recipients.length === 0 ? (
+                  <div className="p-8 text-center text-gray-500">
+                    {searchQuery ? "No recipients found matching your search" : "No recipients available"}
+                  </div>
+                ) : (
+                  recipients.map((recipient) => (
+                    <label
+                      key={recipient.id}
+                      className="flex items-center gap-3 p-3 hover:bg-gray-50 cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedRecipients.includes(recipient.id)}
+                        onChange={() => toggleRecipient(recipient.id)}
+                        className="h-4 w-4 text-blue-600 rounded border-gray-300"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <p className="font-medium text-gray-900 truncate">
+                          {recipient.fullName || recipient.email}
+                        </p>
+                        <p className="text-sm text-gray-500 truncate">
+                          {recipient.email}
+                        </p>
+                      </div>
+                      {recipient.tags?.length > 0 && (
+                        <div className="flex gap-1">
+                          {recipient.tags.slice(0, 2).map((tag) => (
+                            <span
+                              key={tag}
+                              className="px-2 py-0.5 text-xs bg-gray-100 text-gray-600 rounded"
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </label>
+                  ))
+                )}
+              </div>
+
+              {/* Load more button */}
+              {hasMore && (
+                <div className="mt-4 text-center">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={loadMore}
+                    disabled={loadingMore}
+                  >
+                    {loadingMore ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                        Loading...
+                      </>
+                    ) : (
+                      `Load More (${totalElements - recipients.length} remaining)`
+                    )}
+                  </Button>
+                </div>
+              )}
             </CardContent>
           </Card>
 

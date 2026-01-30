@@ -12,6 +12,7 @@ import com.project.emailcampaign.email.provider.EmailProviderFactory;
 import com.project.emailcampaign.entity.EmailLog;
 import com.project.emailcampaign.enums.EmailStatus;
 import com.project.emailcampaign.messaging.queue.EmailQueueMessage;
+import com.project.emailcampaign.metrics.EmailCampaignMetrics;
 import com.project.emailcampaign.repository.EmailLogRepository;
 import com.project.emailcampaign.service.CampaignStatsService;
 
@@ -41,6 +42,7 @@ public class EmailSenderWorker {
     private final RetryDelayCalculator retryDelayCalculator;
     private final EmailErrorClassifier errorClassifier;
     private final EmailMetricsService metricsService;
+    private final EmailCampaignMetrics campaignMetrics;
     private final FakeSmtpEmailProvider fakeSmtpEmailProvider; // Inject thay vì new
 
     @Value("${rabbitmq.exchanges.email}")
@@ -82,14 +84,20 @@ public class EmailSenderWorker {
      */
     private void processEmail(EmailQueueMessage emailQueueMessage, boolean isRetry) {
         long startTime = System.currentTimeMillis();
+        long smtpStartTime = 0;
+
+        // Track dequeue from queue
+        campaignMetrics.recordDequeue(emailQueueMessage.getEmailLogId());
 
         // Get email provider - use injected FakeSmtpEmailProvider for testing
         // For production: EmailProvider emailProvider = emailProviderFactory.getProviderWithFailover();
         EmailProvider emailProvider = fakeSmtpEmailProvider;
 
         // Load email log from database
+        long dbStart = System.currentTimeMillis();
         EmailLog emailLog = emailLogRepository.findById(emailQueueMessage.getEmailLogId())
             .orElse(null);
+        campaignMetrics.recordDbQuery("findEmailLogById", System.currentTimeMillis() - dbStart);
 
         if (emailLog == null) {
             log.warn("EmailLog not found: {}", emailQueueMessage.getEmailLogId());
@@ -120,11 +128,13 @@ public class EmailSenderWorker {
                 .htmlBody(emailQueueMessage.getHtmlBody())
                 .build();
 
-            // Send email
+            // Send email - track SMTP time
+            smtpStartTime = System.currentTimeMillis();
             String messageId = emailProvider.send(emailMessage);
+            long smtpLatencyMs = System.currentTimeMillis() - smtpStartTime;
 
-            // Calculate latency
-            long latencyMs = System.currentTimeMillis() - startTime;
+            // Calculate total latency
+            long totalLatencyMs = System.currentTimeMillis() - startTime;
 
             // Mark as sent
             emailLog.markAsSent(messageId);
@@ -135,12 +145,18 @@ public class EmailSenderWorker {
             campaignStatsService.incrementSentCount(emailQueueMessage.getCampaignId());
 
             // Record metrics
-            metricsService.recordSent(emailQueueMessage.getCampaignId(), latencyMs);
+            metricsService.recordSent(emailQueueMessage.getCampaignId(), smtpLatencyMs);
+            campaignMetrics.recordSmtpSuccess(smtpLatencyMs);
+            campaignMetrics.recordEndToEnd(emailQueueMessage.getEmailLogId(), totalLatencyMs);
 
-            log.info("Email sent successfully to: {} (latency: {}ms)",
-                emailQueueMessage.getRecipientEmail(), latencyMs);
+            log.info("Email sent successfully to: {} (smtp: {}ms, total: {}ms)",
+                emailQueueMessage.getRecipientEmail(), smtpLatencyMs, totalLatencyMs);
 
         } catch (Exception e) {
+            // Record SMTP failure metrics
+            long smtpDuration = smtpStartTime > 0 ? System.currentTimeMillis() - smtpStartTime : 0;
+            campaignMetrics.recordSmtpSend(smtpDuration, false);
+
             handleSendError(emailQueueMessage, emailLog, e, isRetry);
         }
     }
@@ -192,6 +208,7 @@ public class EmailSenderWorker {
 
         // Record metrics
         metricsService.recordPermanentFailed(msg.getCampaignId(), e.getMessage());
+        campaignMetrics.recordPermanentFailure("PERMANENT");
     }
 
     /**
@@ -223,6 +240,8 @@ public class EmailSenderWorker {
         // Record metrics
         metricsService.recordRateLimited(msg.getCampaignId());
         metricsService.recordRetried(msg.getCampaignId(), msg.getRetryCount());
+        campaignMetrics.recordRetry(msg.getRetryCount());
+        campaignMetrics.recordSmtpFailure("RATE_LIMITED");
     }
 
     /**
@@ -253,6 +272,8 @@ public class EmailSenderWorker {
 
         // Record metrics
         metricsService.recordRetried(msg.getCampaignId(), msg.getRetryCount());
+        campaignMetrics.recordRetry(msg.getRetryCount());
+        campaignMetrics.recordSmtpFailure("TRANSIENT");
     }
 
     /**
@@ -274,6 +295,7 @@ public class EmailSenderWorker {
 
         // Record metrics
         metricsService.recordFailed(msg.getCampaignId(), "MAX_RETRIES_EXCEEDED");
+        campaignMetrics.recordPermanentFailure("MAX_RETRIES_EXCEEDED");
     }
 
     /**

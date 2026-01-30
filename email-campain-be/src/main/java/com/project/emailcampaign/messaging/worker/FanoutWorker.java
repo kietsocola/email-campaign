@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import com.project.emailcampaign.dto.response.EmailLogResponse;
 import com.project.emailcampaign.messaging.queue.CampaignMessage;
 import com.project.emailcampaign.messaging.queue.EmailQueueMessage;
+import com.project.emailcampaign.metrics.EmailCampaignMetrics;
 import com.project.emailcampaign.service.EmailLogService;
 
 import lombok.RequiredArgsConstructor;
@@ -40,6 +41,7 @@ public class FanoutWorker {
     private final EmailLogService emailLogService;
     private final RabbitTemplate rabbitTemplate;
     private final FanoutPacingService pacingService;
+    private final EmailCampaignMetrics campaignMetrics;
 
     @Value("${rabbitmq.exchanges.email}")
     private String emailExchange;
@@ -96,8 +98,13 @@ public class FanoutWorker {
                         .build();
 
                 // Send to NEW email queue (not retry queue)
+                long enqueueStart = System.nanoTime();
                 rabbitTemplate.convertAndSend(emailExchange, "email.send.new", msg);
+                campaignMetrics.recordEnqueueWithDuration(System.nanoTime() - enqueueStart);
             }
+
+            // Record batch size metric
+            campaignMetrics.recordBatchSize(currentBatchSize);
 
             totalProcessed += currentBatchSize;
             // Don't increment page - always query page 0
@@ -113,6 +120,9 @@ public class FanoutWorker {
 
         long elapsedMs = System.currentTimeMillis() - startTime;
         double throughput = totalProcessed > 0 ? (totalProcessed * 1000.0 / elapsedMs) : 0;
+
+        // Record fanout metrics
+        campaignMetrics.recordFanoutComplete(campaignMessage.getCampaignId(), totalProcessed, elapsedMs);
 
         log.info("=== FanoutWorker completed: {} emails queued for campaign {} in {}ms (throughput: {}/s) ===",
             totalProcessed, campaignMessage.getCampaignId(), elapsedMs, String.format("%.1f", throughput));

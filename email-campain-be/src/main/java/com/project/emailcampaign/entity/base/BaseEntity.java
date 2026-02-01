@@ -18,7 +18,8 @@ import lombok.experimental.SuperBuilder;
 public abstract class BaseEntity implements Serializable {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "shared_seq_gen")
+    @SequenceGenerator(name = "shared_seq_gen", sequenceName = "shared_sequence", allocationSize = 50)
     @Column(name = "id", nullable = false, updatable = false)
     private Long id;
 

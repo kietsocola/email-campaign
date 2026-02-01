@@ -362,58 +362,77 @@ public class TestController {
     }
 
     private List<Recipient> createTestRecipients(int count) {
-        List<Recipient> recipients = new ArrayList<>();
         String batchId = UUID.randomUUID().toString().substring(0, 8);
 
+        // 1. Generate all emails first (no DB query)
+        List<String> emails = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            final int index = i; // 👈 QUAN TRỌNG
-
-            String email = String.format("test-%s-%05d@example.com", batchId, index);
-
-            Recipient recipient = recipientRepository.findByEmail(email)
-                    .orElseGet(() -> {
-                        Recipient newRecipient = Recipient.builder()
-                                .email(email)
-                                .fullName("Test User " + index)
-                                .isActive(true)
-                                .isSubscribed(true)
-                                .bounceCount(0)
-                                .tags(List.of("test", "batch-" + batchId))
-                                .metadata(Map.of("testBatch", batchId))
-                                .build();
-                        return recipientRepository.save(newRecipient);
-                    });
-
-            recipients.add(recipient);
+            emails.add(String.format("test-%s-%05d@example.com", batchId, i));
         }
 
+        // 2. Batch check existing emails (1 query instead of N)
+        Set<String> existingEmails = recipientRepository.findExistingEmails(emails);
+        log.info("Found {} existing emails out of {}", existingEmails.size(), count);
 
-        return recipients;
+        // 3. Create only new recipients in memory
+        List<Recipient> newRecipients = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            String email = emails.get(i);
+            if (!existingEmails.contains(email)) {
+                newRecipients.add(Recipient.builder()
+                        .email(email)
+                        .fullName("Test User " + i)
+                        .isActive(true)
+                        .isSubscribed(true)
+                        .bounceCount(0)
+                        .tags(List.of("test", "batch-" + batchId))
+                        .metadata(Map.of("testBatch", batchId))
+                        .build());
+            }
+        }
+
+        // 4. Bulk insert new recipients (batch insert with SEQUENCE)
+        if (!newRecipients.isEmpty()) {
+            recipientRepository.saveAll(newRecipients);
+            log.info("Bulk inserted {} new recipients", newRecipients.size());
+        }
+
+        // 5. Fetch all recipients by email (1 query)
+        return recipientRepository.findByEmailIn(emails);
     }
 
     private void createEmailLogs(Campaign campaign, List<Recipient> recipients, EmailTemplate template) {
-        List<EmailLog> emailLogs = new ArrayList<>();
+        String timestamp = LocalDateTime.now().toString();
 
+        // 1. Batch create CampaignRecipients in memory
+        List<CampaignRecipient> campaignRecipients = new ArrayList<>(recipients.size());
         for (Recipient recipient : recipients) {
-            // Create campaign recipient link
-            CampaignRecipient cr = CampaignRecipient.builder()
+            campaignRecipients.add(CampaignRecipient.builder()
                     .campaign(campaign)
                     .recipient(recipient)
                     .recipientEmail(recipient.getEmail())
                     .recipientName(recipient.getFullName())
-                    .build();
-            campaignRecipientRepository.save(cr);
+                    .build());
+        }
 
-            // Create email log
+        // 2. Bulk insert CampaignRecipients (batch insert)
+        campaignRecipientRepository.saveAll(campaignRecipients);
+        log.info("Bulk inserted {} campaign recipients", campaignRecipients.size());
+
+        // 3. Batch create EmailLogs in memory
+        List<EmailLog> emailLogs = new ArrayList<>(recipients.size());
+        for (Recipient recipient : recipients) {
+            String recipientName = recipient.getFullName() != null ? recipient.getFullName() : "User";
+
             String subject = template.getSubject()
-                    .replace("{{recipientName}}", recipient.getFullName() != null ? recipient.getFullName() : "User");
+                    .replace("{{recipientName}}", recipientName);
 
             String htmlBody = template.getHtmlBody()
-                    .replace("{{recipientName}}", recipient.getFullName() != null ? recipient.getFullName() : "User")
+                    .replace("{{recipientName}}", recipientName)
                     .replace("{{campaignName}}", campaign.getName())
-                    .replace("{{timestamp}}", LocalDateTime.now().toString());
+                    .replace("{{timestamp}}", timestamp);
 
-            EmailLog emailLog = EmailLog.builder()
+            emailLogs.add(EmailLog.builder()
                     .campaign(campaign)
                     .recipient(recipient)
                     .recipientEmail(recipient.getEmail())
@@ -422,12 +441,11 @@ public class TestController {
                     .status(EmailStatus.PENDING)
                     .retryCount(0)
                     .maxRetries(campaign.getMaxRetries())
-                    .build();
-
-            emailLogs.add(emailLog);
+                    .build());
         }
 
+        // 4. Bulk insert EmailLogs (batch insert)
         emailLogRepository.saveAll(emailLogs);
-        log.info("Created {} email logs for campaign {}", emailLogs.size(), campaign.getId());
+        log.info("Bulk inserted {} email logs for campaign {}", emailLogs.size(), campaign.getId());
     }
 }

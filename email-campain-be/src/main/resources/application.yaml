@@ -17,6 +17,11 @@ spring:
     properties:
       hibernate:
         format_sql: true
+        jdbc:
+          batch_size: 100
+        order_inserts: true
+        order_updates: true
+        batch_versioned_data: true
 
   # File Upload
   servlet:
@@ -33,8 +38,8 @@ spring:
   mail:
     host: ${MAIL_HOST:smtp.gmail.com}
     port: ${MAIL_PORT:587}
-    username: ${MAIL_USERNAME:vankiet27012004@gmail.com}
-    password: ${MAIL_PASSWORD:rrqqhqyfejwavcrrQ}
+    username: ${MAIL_USERNAME}
+    password: ${MAIL_PASSWORD}
     properties:
       mail:
         smtp:
@@ -114,7 +119,7 @@ app:
 
     # Sender configuration
     sender:
-      from-address: ${MAIL_FROM:noreply@example.com}
+      from-address: ${MAIL_FROM:noreply@mailsender.com}
 
     # Fake SMTP Provider configuration (for testing)
     fake:
